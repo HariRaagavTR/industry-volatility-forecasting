@@ -1,2 +1,53 @@
-# industry-volatility-forecasting
-Forecasting US industry volatility with an LSTM and cross-industry attention, from scratch in JAX/Flax.
+# Industry Volatility Forecasting
+
+**Final project for ENM 5310, University of Pennsylvania, Fall 2026**
+
+This project forecasts next-month volatility for 10 US industry portfolios and tests whether information from other industries improves those forecasts. A shared LSTM encodes each industry's own history, and a cross-industry attention layer models the connections between industries. The models are implemented from scratch in JAX/Flax.
+
+## Motivation
+
+Volatility is persistent, which makes it considerably more predictable than returns, and its forecasts inform risk management, option pricing, and portfolio sizing. Volatility also spreads across the market: a shock to one industry often coincides with higher volatility in others. This project examines whether attention can learn these connections directly from data, using a sample that covers a century of market history.
+
+## Data
+
+The data are daily returns for the 10 Industry Portfolios from [Kenneth French's Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html), covering 1926 to 2026.
+
+| Component | Definition |
+|---|---|
+| Target | Next-month log realized volatility, computed from daily excess returns |
+| Inputs | Previous 12 months of log volatility and returns for all 10 industries |
+| Training period | 1926–1979 |
+| Validation period | 1980–1999 |
+| Test period | 2000–2026 |
+
+Normalization statistics are computed from the training period only to prevent look-ahead bias.
+
+## Methodology
+
+| Model | Information used |
+|---|---|
+| Last month's volatility | Industry's previous month |
+| HAR (monthly version) | Industry's past average volatility |
+| GARCH(1,1) | Industry's past returns |
+| LSTM | Industry's previous 12 months |
+| LSTM + attention | Previous 12 months of all 10 industries |
+
+The two LSTM models differ only in the attention layer, so comparing them isolates the value of cross-industry information.
+
+## Evaluation
+
+- **Forecast accuracy:** mean squared error (MSE) and QLIKE
+- **Statistical significance:** Diebold–Mariano tests
+- **Market conditions:** performance in calm periods and in crises (dot-com, 2008, COVID-19, 2022)
+- **Interpretability:** attention maps compared with Diebold–Yilmaz spillover measures
+
+## References
+
+1. F. Corsi. A simple approximate long-memory model of realized volatility. *Journal of Financial Econometrics*, 7(2):174–196, 2009.
+2. F. X. Diebold and K. Yilmaz. Better to give than to receive: Predictive directional measurement of volatility spillovers. *International Journal of Forecasting*, 28(1):57–66, 2012.
+3. S. Hochreiter and J. Schmidhuber. Long short-term memory. *Neural Computation*, 9(8):1735–1780, 1997.
+4. A. Vaswani et al. Attention is all you need. *Advances in Neural Information Processing Systems*, 30, 2017.
+
+## Author
+
+[Hari Raman](https://github.com/HariRaagavTR)
