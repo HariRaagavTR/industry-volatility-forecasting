@@ -26,9 +26,9 @@ Normalization statistics are computed from the training period only to prevent l
 
 | Model | Information used |
 |---|---|
-| Last month's volatility | Industry's previous month |
+| Persistence (last month's volatility) | Industry's previous month |
 | HAR (monthly version) | Industry's past average volatility |
-| GARCH(1,1) | Industry's past returns |
+| GARCH(1,1) | Industry's past daily returns |
 | LSTM | Industry's previous 12 months |
 | LSTM + attention | Previous 12 months of all 10 industries |
 
@@ -37,9 +37,32 @@ The two LSTM models differ only in the attention layer, so comparing them isolat
 ## Evaluation
 
 - **Forecast accuracy:** mean squared error (MSE) and QLIKE
-- **Statistical significance:** Diebold–Mariano tests
+- **Statistical significance:** Diebold–Mariano and permutation tests
 - **Market conditions:** performance in calm periods and in crises (dot-com, 2008, COVID-19, 2022)
 - **Interpretability:** attention maps compared with Diebold–Yilmaz spillover measures
+
+## Results
+
+Average loss over all 10 industries and 322 test months (2000–2026). Lower is better.
+
+| Model | MSE | QLIKE |
+|---|---|---|
+| Persistence (last month's volatility) | 0.1338 | 0.3454 |
+| HAR (monthly version) | 0.1115 | 0.3541 |
+| GARCH(1,1) | 0.1099 | **0.2532** |
+| LSTM | **0.1076** | 0.3517 |
+| LSTM + attention | 0.1123 | 0.3717 |
+
+- **Cross-industry attention did not improve the forecasts.** The LSTM alone was significantly more accurate on both metrics (Diebold–Mariano p = 0.007 for MSE and 0.002 for QLIKE).
+- **Simple models are hard to beat.** The LSTM had the lowest MSE, but its differences from HAR and GARCH(1,1) were not statistically significant.
+- **GARCH(1,1) had the lowest loss in crises overall**, likely because it uses daily data.
+- **Industries are strongly connected, but attention stayed nearly flat.** Spillovers account for about 83% of forecast error variance, yet the attention weights were close to equal across industries.
+
+![Forecast loss by period](figures/loss_by_period.png)
+
+## Running the Notebook
+
+Open [main.ipynb](main.ipynb) in Google Colab and select **Runtime → Run all**. The notebook installs its dependencies and downloads the data, and a CPU runtime is enough.
 
 ## References
 
