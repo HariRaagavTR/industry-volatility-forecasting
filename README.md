@@ -6,7 +6,7 @@ This project forecasts next-month volatility for 10 US industry portfolios and t
 
 ## Summary
 
-**Does seeing other industries improve volatility forecasts? In this project, no.** An LSTM that sees only each industry's own past was significantly more accurate than the same model with cross-industry attention, on both MSE (p = 0.007) and QLIKE (p = 0.002) in Diebold–Mariano tests. A permutation test agrees. The LSTM also had the lowest MSE of all five models, although not by a significant margin over HAR and GARCH(1,1).
+**Does seeing other industries improve volatility forecasts? In this project, no.** A model that looks only at each industry's own past was more accurate than the same model with information from all 10 industries. Industries do move together, but a shock that hits all of them already shows up in each one's own history. Simple statistical models also proved hard to beat, especially in crises.
 
 ## Motivation
 
@@ -14,7 +14,7 @@ Volatility is persistent, which makes it considerably more predictable than retu
 
 ![Monthly realized volatility](figures/realized_volatility.png)
 
-*Monthly realized volatility of consumer non-durables, energy and high-tech. High-volatility months cluster together, and major shocks appear in all three.*
+The plot shows consumer non-durables, energy and high-tech. High-volatility months cluster together, which is what makes volatility predictable. Major shocks such as 1929, 1987, 2008 and 2020 appear in all three industries, but their size differs: of the three, energy was hit hardest in 2008 and 2020, while high-tech stayed volatile for years around 2000.
 
 ## Data
 
@@ -44,7 +44,10 @@ The two LSTM models differ only in the attention layer, so comparing them isolat
 
 ## Results
 
-Average loss of the log volatility forecasts over all 10 industries and 322 test months (2000–2026). Lower is better.
+Forecasts are scored with two measures, averaged over all 10 industries and 322 test months. Lower is better for both.
+
+- **MSE** is the average squared error of the log volatility forecast.
+- **QLIKE** compares forecast and actual variance, and penalizes forecasts that are too low more than those that are too high.
 
 | Model | MSE | QLIKE |
 |---|---|---|
@@ -54,8 +57,17 @@ Average loss of the log volatility forecasts over all 10 industries and 322 test
 | LSTM | **0.1076** | 0.3517 |
 | LSTM + attention | 0.1123 | 0.3717 |
 
-- **GARCH(1,1) had the lowest loss in crises overall**, likely because it uses daily data.
-- **Industries are strongly connected, but attention stayed nearly flat.** Diebold–Yilmaz spillovers account for about 83% of forecast error variance, yet the attention weights were close to equal across industries.
+### Are the Differences Real?
+
+A lower score can be luck, so the Diebold–Mariano test checks whether the gap between two models is larger than chance would explain. A p-value below 0.05 is treated as a real difference.
+
+| Comparison | MSE p-value | QLIKE p-value | Result |
+|---|---|---|---|
+| LSTM vs. LSTM + attention | 0.007 | 0.002 | LSTM is better |
+| LSTM vs. HAR | 0.116 | 0.797 | No clear difference |
+| LSTM vs. GARCH(1,1) | 0.776 | 0.115 | No clear difference |
+
+A permutation test leads to the same conclusions.
 
 ### Forecasts
 
@@ -63,17 +75,21 @@ Average loss of the log volatility forecasts over all 10 industries and 322 test
 
 ![GARCH forecast](figures/garch_forecast.png)
 
-*Forecast and actual volatility of the Energy industry, for the LSTM (top) and GARCH(1,1) (bottom). GARCH gets much closer to the size of the 2008 and 2020 spikes, though about a month late, while the LSTM stays smoother.*
+Both models follow the general level of energy volatility, and neither predicts the first month of a sudden shock. They differ in what happens next: GARCH(1,1) jumps close to the size of the 2008 and 2020 spikes about a month late, while the LSTM reacts only partially and stays smoother.
 
 ### Calm and Crisis Periods
 
 ![Forecast loss by period](figures/loss_by_period.png)
 
+The test months are split into four crises (the dot-com crash, the 2008 financial crisis, COVID-19 and the 2022 bear market) and the remaining calm months. In calm months the LSTM has the lowest MSE. Across the four crises together, GARCH(1,1) is the most accurate on both metrics, and only in the dot-com period do the LSTM models beat it. Attention does not clearly help in crises: it is slightly better than the LSTM in the dot-com period and 2022, but has a higher MSE in the financial crisis and COVID-19. COVID-19 was the hardest period for every model.
+
 ### Attention Maps
 
 ![Attention maps](figures/attention_maps.png)
 
-*How much each industry (row) attends to the others (columns). Equal attention would be 0.10 everywhere.*
+Each row shows how much an industry attends to the others, and equal attention would be 0.10 everywhere. The weights stay close to that, so the model roughly averages all industries instead of focusing on a few. In calm months it looks slightly more at high-tech, and in crises it shifts slightly towards energy and utilities.
+
+This is not because the industries are unrelated. The Diebold–Yilmaz measure, a standard way to quantify how volatility shocks spread, attributes about 83% of forecast error variance to shocks from other industries. Strong connections did not translate into better forecasts.
 
 ## References
 
