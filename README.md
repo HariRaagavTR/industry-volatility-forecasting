@@ -2,11 +2,19 @@
 
 **Final project for ENM 5310, University of Pennsylvania, Fall 2026**
 
-This project forecasts next-month volatility for 10 US industry portfolios and tests whether information from other industries improves those forecasts. A shared LSTM encodes each industry's own history, and a cross-industry attention layer models the connections between industries. The models are implemented from scratch in JAX/Flax.
+This project forecasts next-month volatility for 10 US industry portfolios and tests whether information from other industries improves those forecasts. A shared LSTM encodes each industry's own history, and a cross-industry attention layer models the connections between industries. Both LSTM models are implemented from scratch in JAX/Flax.
+
+## Summary
+
+**Does seeing other industries improve volatility forecasts? In this project, no.** An LSTM that sees only each industry's own past was significantly more accurate than the same model with cross-industry attention, on both MSE (p = 0.007) and QLIKE (p = 0.002) in Diebold–Mariano tests. A permutation test agrees. The LSTM also had the lowest MSE of all five models, although not by a significant margin over HAR and GARCH(1,1).
 
 ## Motivation
 
 Volatility is persistent, which makes it considerably more predictable than returns, and its forecasts inform risk management, option pricing, and portfolio sizing. Volatility also spreads across the market: a shock to one industry often coincides with higher volatility in others. This project examines whether attention can learn these connections directly from data, using a sample that covers a century of market history.
+
+![Monthly realized volatility](figures/realized_volatility.png)
+
+*Monthly realized volatility of consumer non-durables, energy and high-tech. High-volatility months cluster together, and major shocks appear in all three.*
 
 ## Data
 
@@ -34,16 +42,9 @@ Normalization statistics are computed from the training period only to prevent l
 
 The two LSTM models differ only in the attention layer, so comparing them isolates the value of cross-industry information.
 
-## Evaluation
-
-- **Forecast accuracy:** mean squared error (MSE) and QLIKE
-- **Statistical significance:** Diebold–Mariano and permutation tests
-- **Market conditions:** performance in calm periods and in crises (dot-com, 2008, COVID-19, 2022)
-- **Interpretability:** attention maps compared with Diebold–Yilmaz spillover measures
-
 ## Results
 
-Average loss over all 10 industries and 322 test months (2000–2026). Lower is better.
+Average loss of the log volatility forecasts over all 10 industries and 322 test months (2000–2026). Lower is better.
 
 | Model | MSE | QLIKE |
 |---|---|---|
@@ -53,16 +54,26 @@ Average loss over all 10 industries and 322 test months (2000–2026). Lower is 
 | LSTM | **0.1076** | 0.3517 |
 | LSTM + attention | 0.1123 | 0.3717 |
 
-- **Cross-industry attention did not improve the forecasts.** The LSTM alone was significantly more accurate on both metrics (Diebold–Mariano p = 0.007 for MSE and 0.002 for QLIKE).
-- **Simple models are hard to beat.** The LSTM had the lowest MSE, but its differences from HAR and GARCH(1,1) were not statistically significant.
 - **GARCH(1,1) had the lowest loss in crises overall**, likely because it uses daily data.
-- **Industries are strongly connected, but attention stayed nearly flat.** Spillovers account for about 83% of forecast error variance, yet the attention weights were close to equal across industries.
+- **Industries are strongly connected, but attention stayed nearly flat.** Diebold–Yilmaz spillovers account for about 83% of forecast error variance, yet the attention weights were close to equal across industries.
+
+### Forecasts
+
+![LSTM forecast](figures/lstm_forecast.png)
+
+![GARCH forecast](figures/garch_forecast.png)
+
+*Forecast and actual volatility of the Energy industry, for the LSTM (top) and GARCH(1,1) (bottom). GARCH gets much closer to the size of the 2008 and 2020 spikes, though about a month late, while the LSTM stays smoother.*
+
+### Calm and Crisis Periods
 
 ![Forecast loss by period](figures/loss_by_period.png)
 
-## Running the Notebook
+### Attention Maps
 
-Open [main.ipynb](main.ipynb) in Google Colab and select **Runtime → Run all**. The notebook installs its dependencies and downloads the data, and a CPU runtime is enough.
+![Attention maps](figures/attention_maps.png)
+
+*How much each industry (row) attends to the others (columns). Equal attention would be 0.10 everywhere.*
 
 ## References
 
@@ -70,7 +81,3 @@ Open [main.ipynb](main.ipynb) in Google Colab and select **Runtime → Run all**
 2. F. X. Diebold and K. Yilmaz. Better to give than to receive: Predictive directional measurement of volatility spillovers. *International Journal of Forecasting*, 28(1):57–66, 2012.
 3. S. Hochreiter and J. Schmidhuber. Long short-term memory. *Neural Computation*, 9(8):1735–1780, 1997.
 4. A. Vaswani et al. Attention is all you need. *Advances in Neural Information Processing Systems*, 30, 2017.
-
-## Author
-
-[Hari Raman](https://github.com/HariRaagavTR)
