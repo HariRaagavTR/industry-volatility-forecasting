@@ -1,0 +1,335 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage[colorlinks=true, linkcolor=black, citecolor=black, urlcolor=blue]{hyperref}
+\graphicspath{{figures/}}
+
+% allow more wide figures per page
+\setcounter{dbltopnumber}{3}
+\renewcommand{\dbltopfraction}{0.9}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\dblfloatpagefraction}{0.8}
+
+% do not stretch the gaps between paragraphs to fill a column
+\raggedbottom
+
+\begin{document}
+
+\title{Does Cross-Industry Attention Improve\\Volatility Forecasts?}
+\author{\IEEEauthorblockN{Hari Raman}
+\IEEEauthorblockA{ENM 5310, University of Pennsylvania\\[4pt]
+Source Code: \href{https://github.com/HariRaagavTR/industry-volatility-forecasting}{https://github.com/HariRaagavTR/industry-volatility-forecasting}}}
+\maketitle
+
+\begin{abstract}
+When one industry becomes volatile, others often do too. So does looking at the other industries help forecast the volatility of one? I test this on 10 US industry portfolios with daily data from 1926 to 2026. A shared LSTM that sees only an industry's own past is compared with the same LSTM plus an attention layer across industries, and both are compared with persistence, HAR and GARCH. Attention does not help. Over 322 test months, the LSTM alone is significantly more accurate on both MSE and QLIKE, and it wins on all five random seeds. The LSTM has the lowest MSE of the five models, but is not significantly better than HAR or GARCH, and GARCH is the most accurate in crises. Mixing in the other industries is what hurts: when I replace the learned attention weights with equal weights, the forecasts get even worse. Attention fits the training period better than the LSTM, ties it on validation and loses on the test period, so what it learned did not carry over.
+\end{abstract}
+
+\section{Introduction}
+
+Many projects use neural networks to predict stock prices. The problem is that prices are close to a random walk, so the model often just learns to repeat the last price. Volatility, meaning how much prices swing around, is different. Wild months tend to follow wild months and calm months tend to follow calm ones~\cite{cont}, so there is a real pattern to learn. Good volatility forecasts are also useful: they go into managing risk, pricing options and deciding how much to invest.
+
+Volatility also spreads. In 2008 and again in 2020, it jumped in every industry, not only in banks or airlines. So if I want to forecast energy, it seems natural to look at the other industries as well. Attention~\cite{vaswani} is a good tool for this because nobody has to tell it which industries matter. It learns that from the data, and its weights can change every month.
+
+This paper asks one question: \emph{does letting each industry see the others improve forecasts of its volatility?} To answer it, I compare two models that are the same except for one part. The first is an LSTM~\cite{lstm} that reads only an industry's own past. The second is the same LSTM with one attention layer on top, so each industry can see the others. If one does better than the other, that layer is the reason.
+
+The answer is not obvious. The other industries might give an early warning that an industry's own past does not show. But if they all jump in the same month, they may only repeat what its own past already says. Every extra link is also one more thing the model can learn wrong.
+
+I test this on 100 years of data, with the most recent 27 years held out for testing. Both models are also compared with three simple baselines, because a neural network is only worth using if it can compete with them. Finally, I look inside the attention layer to see which industries it watches, whether that matches a standard measure of how industries are connected, and what happens when its learned weights are replaced with equal ones.
+
+\section{Background}
+
+\subsection{Classical volatility models}
+GARCH~\cite{garch} says that today's variance depends on how big yesterday's move was and how high yesterday's variance was. HAR~\cite{har} is a linear regression on volatility's own averages over short, medium and long windows. Both are simple but known to be hard to beat, so I use them as baselines.
+
+\subsection{Neural networks for volatility}
+Bucci~\cite{bucci} finds that LSTMs outperform traditional econometric models for realized volatility, including in volatile periods. Kim and Won~\cite{kimwon} get their best results by combining an LSTM with GARCH-type models. Others bring in information from other assets, which is closer to what I do. Zhang et al.~\cite{zhang2024} show that the common movement in volatility across stocks improves machine learning forecasts, and Zhang et al.~\cite{zhang2025} model spillovers between assets with graph neural networks. Both of these studies rely on recent high-frequency data. I instead use a century of daily data, which covers many crises and tests whether learned links last for decades.
+
+\subsection{Spillovers and attention}
+Diebold and Yilmaz~\cite{dy} measure how much of the uncertainty about one market comes from shocks to others. I use their measure to check whether attention picks up the same connections. One caution is that attention weights show what a model uses, not what causes what~\cite{jain}, so I only use them to describe the model.
+
+\section{Problem Statement and Data}
+
+\subsection{Realized volatility}
+The data are the daily value-weighted returns of the 10 Industry Portfolios from Kenneth French's Data Library~\cite{french}, from July 1926 to October 2026 (26,360 trading days). The industries are consumer non-durables (NoDur), consumer durables (Durbl), manufacturing (Manuf), energy (Enrgy), high-tech (HiTec), telecom (Telcm), shops (Shops), health (Hlth), utilities (Utils) and all others (Other).
+
+Let $r_{d,i}$ be the return of industry $i$ on day $d$ minus the risk-free rate. Nobody can observe volatility directly, so I estimate it from the daily returns within each month $m$:
+\begin{equation}
+  RV_{m,i} = \sqrt{\sum_{d \in m} r_{d,i}^2}, \qquad y_{m,i} = \log RV_{m,i}.
+\end{equation}
+This gives 1,204 months. The models forecast the log, $y_{m,i}$. Raw volatility has a few huge values in crises that would dominate the training, and taking the log makes it much closer to a bell shape. Fig.~\ref{fig:rv} shows the two things this paper builds on: high-volatility months come in clusters, and the biggest shocks hit several industries at once.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.88\textwidth]{realized_volatility.png}
+  \caption{Monthly realized volatility of three industries. High-volatility months cluster together, and the largest shocks hit all three.}
+  \label{fig:rv}
+\end{figure*}
+
+\subsection{Forecasting task}
+Each input $X_m \in \mathbb{R}^{10 \times 12 \times 2}$ holds the last 12 months of log volatility and compounded monthly returns for all 10 industries. The target is next month's log volatility, $y_{m+1} \in \mathbb{R}^{10}$. Returns are included because volatility tends to rise more after losses than after gains.
+
+I split the samples by time, as shown in Table~\ref{tab:split}. With a random split, the model could train on 2009 and then be tested on 2008, which is cheating because it has already seen the future. For the same reason, I standardize each industry's data with its training mean and standard deviation only.
+
+\begin{table}[t]
+  \centering
+  \caption{Time-ordered data split}
+  \label{tab:split}
+  \begin{tabular}{lccc}
+    \toprule
+    & First target & Last target & Months \\
+    \midrule
+    Training & Jul 1927 & Dec 1979 & 630 \\
+    Validation & Jan 1980 & Dec 1999 & 240 \\
+    Test & Jan 2000 & Oct 2026 & 322 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Methods}
+
+\subsection{Baselines}
+\textbf{Persistence} forecasts that volatility stays the same as last month, $\hat{y}_{m+1,i} = y_{m,i}$.
+
+\textbf{HAR} is a linear regression on the average log volatility over the past 1, 3 and 12 months, a monthly version of the original model~\cite{har}. It is fitted separately for each industry:
+\begin{equation}
+  \hat{y}_{m+1,i} = \beta_{0,i} + \beta_{1,i}\,\bar{y}^{(1)}_{m,i} + \beta_{2,i}\,\bar{y}^{(3)}_{m,i} + \beta_{3,i}\,\bar{y}^{(12)}_{m,i}.
+\end{equation}
+
+\textbf{GARCH} models the daily variance. I use the standard GARCH(1,1) version, which looks back one day:
+\begin{equation}
+  \sigma^2_{d+1} = \omega + \alpha\, r_d^2 + \beta\, \sigma^2_d.
+\end{equation}
+At the end of each month, I forecast the variance for each of the next 21 trading days, which is about one month, and add them up. GARCH has one advantage over the other models: it sees daily returns, while they see only monthly values.
+
+The parameters of HAR and GARCH are estimated on the training period and then kept fixed, so every model learns from the same years.
+
+\subsection{Shared LSTM}
+The LSTM reads an industry's 12 months in order and keeps a memory, $c_t$, of what it has seen. At each month $t$, three gates decide what to forget ($f_t$), what to store ($i_t$) and what to output ($o_t$). Each gate has its own weights, written together here to save space:
+\begin{align}
+  f_t, i_t, o_t &= \sigma\left(W h_{t-1} + U x_t + b\right), \\
+  \tilde{c}_t &= \tanh\left(W_c h_{t-1} + U_c x_t + b_c\right), \\
+  c_t &= f_t \odot c_{t-1} + i_t \odot \tilde{c}_t, \\
+  h_t &= o_t \odot \tanh(c_t).
+\end{align}
+The last hidden state, $h_i \in \mathbb{R}^{k}$, is a summary of industry $i$'s past year. A linear layer turns it into the forecast, $\hat{y}_{m+1,i} = w^\top h_i + b$.
+
+All industries share the same weights. There are only 630 training months, so training 10 separate LSTMs would leave each with very little data. Sharing lets one model learn how volatility behaves in general from all 10 industries. At this stage, no industry can see another.
+
+\subsection{Cross-industry attention}
+The attention model places one layer between the LSTM and the output. Stacking the 10 summaries gives a $10 \times k$ matrix $H$, where each row is one industry, or token:
+\begin{gather}
+  Q = HW_Q, \quad K = HW_K, \quad V = HW_V, \\
+  A = \mathrm{softmax}\!\left(\frac{Q K^{\top}}{\sqrt{k}}\right), \label{eq:attn} \\
+  Z = H + A V, \label{eq:residual} \\
+  \hat{y}_{m+1,i} = w^\top z_i + b.
+\end{gather}
+
+The easiest way to think about this is that each industry makes three vectors, which are its rows of $Q$, $K$ and $V$. The \emph{query} is what it asks for, the \emph{key} is what it advertises, and the \emph{value} is the information it hands over. Say we want to forecast energy. Energy's query is compared with the keys of all 10 industries, including its own, and each one gets a score for how well it matches. The softmax turns the 10 scores into weights that add up to 1. Energy then gets the average of the 10 values, where better matches count more, and this is added to what it already knew. The weight $A_{ij}$ is how much industry $i$ listens to industry $j$.
+
+I made three design choices:
+\begin{itemize}
+  \interlinepenalty=10000 % keep each bullet on one page
+  \item \textbf{Scaling by $\sqrt{k}$.} Longer vectors give bigger dot products. Without scaling, the softmax could put almost all the weight on one industry, and then its gradients become tiny and it stops learning.
+  \item \textbf{Adding $H$ back.} The term $H$ in \eqref{eq:residual} passes each industry's own summary straight through, so the layer only has to learn what to add from the others. If the others were useless, it could set $W_V = 0$ and become the plain LSTM again. So if attention does worse, the cause is what it learned and not a limit of the model.
+  \item \textbf{One head and no industry labels.} One $10 \times 10$ map is easy to look at and keeps the model small. The downside is that the layer does not know which industry is which. It sees 10 summaries without names, so it cannot learn a rule like ``utilities should always watch energy''.
+\end{itemize}
+
+With $k = 16$, the LSTM has 1,233 parameters and the attention model 2,001.
+
+\subsection{Training}
+Both models minimize the mean squared error of standardized log volatility, using AdamW~\cite{adamw} with a learning rate of $10^{-3}$, weight decay of $10^{-2}$ and batches of 32 months. Training stops when the validation loss has not improved for 30 epochs, and the weights from the best epoch are kept. I fixed these settings in advance and used the same ones for both models. I did not tune either model on the test period.
+
+Small networks can give different results depending on their random starting weights. To avoid reporting one lucky run, I train each model with five seeds and average the five forecasts.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.82\textwidth]{loss_by_period.png}
+  \caption{Average loss in calm months, in all four crises together, and in each crisis. GARCH is the most accurate in crises overall.}
+  \label{fig:periods}
+\end{figure*}
+
+\subsection{Evaluation}
+Forecasts are scored with two losses:
+\begin{align}
+  \text{MSE} &= (y - \hat{y})^2, \\
+  \text{QLIKE} &= \frac{RV^2}{\widehat{RV}^2} - \log\frac{RV^2}{\widehat{RV}^2} - 1.
+\end{align}
+MSE is the loss the neural models are trained on, and it treats errors in log volatility the same in both directions. QLIKE penalizes forecasts that are too low more than those that are too high. It also ranks volatility forecasts reliably even though true volatility is never observed, only estimated~\cite{patton}.
+
+A model can have a lower average loss just by luck. To check for that, I use the Diebold--Mariano test~\cite{dm}. Let $\delta_m$ be the difference between two models' losses in month $m$, averaged over the 10 industries. The test statistic is $\bar{\delta}$ divided by its standard error, which is computed with the Newey--West estimator~\cite{nw} and 5 lags because losses in nearby months are correlated. As a second check, I use a permutation test. If two models were equally good, it would not matter which one I call A and which B. So I randomly swap them in 6-month blocks, which flips the sign of $\delta_m$, and repeat this 10,000 times. The p-value is how often the swapped data give a gap at least as large as the real one.
+
+\section{Results}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.78\textwidth]{lstm_forecast.png}\\[4pt]
+  \includegraphics[width=0.78\textwidth]{garch_forecast.png}
+  \caption{Forecast and actual volatility of the energy industry. GARCH gets much closer to the 2008 and 2020 spikes, about a month late.}
+  \label{fig:forecasts}
+\end{figure*}
+
+\subsection{Overall accuracy}
+
+\begin{table}[t]
+  \centering
+  \caption{Average test loss, 2000--2026 (lower is better)}
+  \label{tab:results}
+  \begin{tabular}{lcc}
+    \toprule
+    Model & MSE & QLIKE \\
+    \midrule
+    Persistence & 0.1338 & 0.3454 \\
+    HAR & 0.1115 & 0.3541 \\
+    GARCH & 0.1099 & \textbf{0.2532} \\
+    LSTM & \textbf{0.1076} & 0.3517 \\
+    LSTM + attention & 0.1123 & 0.3717 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[t]
+  \centering
+  \caption{p-values for differences in accuracy}
+  \label{tab:tests}
+  \begin{tabular}{lcccc}
+    \toprule
+    & \multicolumn{2}{c}{Diebold--Mariano} & \multicolumn{2}{c}{Permutation} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5}
+    LSTM vs. & MSE & QLIKE & MSE & QLIKE \\
+    \midrule
+    LSTM + attention & \textbf{0.007} & \textbf{0.002} & \textbf{0.013} & \textbf{0.002} \\
+    HAR & 0.116 & 0.797 & 0.163 & 0.785 \\
+    GARCH & 0.776 & 0.115 & 0.816 & 0.060 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:results} gives the main results and Table~\ref{tab:tests} the significance tests. \textbf{Attention makes the forecasts worse.} It raises MSE from 0.1076 to 0.1123 and QLIKE from 0.3517 to 0.3717, and both tests find the difference significant. One bad run is not to blame either. In Table~\ref{tab:seeds}, the LSTM wins on every seed and on both losses, and even its worst seed beats the best seed of the attention model.
+
+\textbf{The LSTM matches the classical models but does not clearly beat them.} It has the lowest MSE, but the differences from HAR and GARCH are not significant. GARCH has a much lower QLIKE, although this difference is not significant at the 5\% level either. I think part of the QLIKE gap comes from what each model is asked to predict. HAR and the LSTMs forecast the average of \emph{log} volatility, and turning that back into a variance tends to give a number that is too low, which is exactly what QLIKE punishes. GARCH forecasts the variance directly, so it does not have this problem.
+
+\begin{table}[t]
+  \centering
+  \caption{Test loss of each random seed}
+  \label{tab:seeds}
+  \begin{tabular}{lcccc}
+    \toprule
+    & \multicolumn{2}{c}{MSE} & \multicolumn{2}{c}{QLIKE} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5}
+    Seed & LSTM & + Attention & LSTM & + Attention \\
+    \midrule
+    0 & 0.1114 & 0.1206 & 0.3631 & 0.4118 \\
+    1 & 0.1094 & 0.1140 & 0.3637 & 0.3713 \\
+    2 & 0.1102 & 0.1120 & 0.3584 & 0.3688 \\
+    3 & 0.1087 & 0.1165 & 0.3551 & 0.3918 \\
+    4 & 0.1087 & 0.1136 & 0.3491 & 0.3660 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.95\textwidth]{attention_maps.png}
+  \caption{Average attention weights in calm months (left), in crises (middle), and the change (right). Equal attention would be 0.10.}
+  \label{fig:maps}
+\end{figure*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.74\textwidth]{spillovers.png}
+  \caption{Diebold--Yilmaz spillovers (left) and average attention weights (right) over the test period.}
+  \label{fig:dy}
+\end{figure*}
+
+\subsection{Calm and crisis periods}
+
+If attention helps anywhere, it should be in a crisis, when shocks spread the most. I define four crises: the dot-com crash (March 2000 to October 2002), the financial crisis (December 2007 to June 2009), COVID-19 (February to December 2020) and the 2022 bear market (January to October 2022). Together they cover 72 of the 322 test months.
+
+Fig.~\ref{fig:periods} shows that attention does not clearly help there. It has a slightly lower loss than the LSTM in the dot-com period and in 2022, but a higher MSE in the financial crisis and COVID-19. The LSTM's low overall MSE comes from calm months, where its MSE is 0.091 against 0.104 for GARCH. Across the crises the order reverses, with 0.165 for the LSTM and 0.130 for GARCH. Each crisis lasts only 10 to 32 months, so I did not run significance tests here.
+
+Fig.~\ref{fig:forecasts} shows the difference for energy. Neither model predicts the first month of a shock. Once it arrives, GARCH reacts strongly, likely because it sees the large daily returns at the end of the month. The LSTM gets only two numbers for the whole month, so it reacts more slowly and never catches the full size of the spike.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.82\textwidth]{ablation.png}
+  \caption{Average test loss over five seeds. Black lines show one standard deviation, and percentages are relative to the LSTM.}
+  \label{fig:ablation}
+\end{figure*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.78\textwidth]{mse_by_period.png}
+  \caption{MSE of standardized log volatility, averaged over five seeds. Attention wins in training, ties on validation and loses on the test period.}
+  \label{fig:gap}
+\end{figure*}
+
+\section{Why Attention Fails}
+
+This result is a bit strange at first. The attention model could have ignored the other industries and matched the LSTM, but it did not.
+
+\subsection{The attention weights are nearly flat}
+
+Fig.~\ref{fig:maps} shows the average weights. Most are close to 0.10, the value for equal attention. I checked that averaging is not hiding something: even for a single month and seed, the largest of the 10 weights in a row is only 0.14 on average. In calm months the model looks slightly more at high-tech, and in crises the weights become even more equal. The model never settles on a few industries that matter most.
+
+\subsection{Industries are connected, but that is not enough}
+
+Maybe attention is flat because the industries have nothing to do with each other? That is not the case. Their log volatilities have an average pairwise correlation of 0.76 over the full sample. I also compute the Diebold--Yilmaz spillover table on the test period, using a first-order vector autoregression, a 10-month horizon and a variance decomposition that does not depend on the order of the industries~\cite{pesaran}. On average, 83\% of an industry's forecast error variance is attributed to shocks in other industries.
+
+Fig.~\ref{fig:dy} compares the two maps. Outside the diagonal, their correlation is only 0.28. The spillover table has a clear diagonal, so an industry's own shocks matter most, while the attention weights barely favor an industry's own history.
+
+So the industries are strongly connected, and yet looking at them does not help. My explanation is that big shocks hit everyone in the same month. If volatility jumps everywhere in March 2020, energy's own history already shows it, and the other nine industries mostly repeat what the LSTM knows.
+
+\subsection{Mixing is what hurts}
+
+Since the weights are nearly flat, do they matter at all? To find out, I replace them with fixed equal weights, $A_{ij} = 1/10$, and retrain with the same five seeds. Each industry then receives the plain average of all 10 values.
+
+Fig.~\ref{fig:ablation} shows that equal weights are the worst option. Mean MSE rises from 0.1097 for the LSTM to 0.1154 with learned attention and 0.1203 with equal weights. QLIKE gives the same order. So adding the other industries hurts even in its simplest form. Learned weights do slightly better than equal ones, but the gap is small and I only have five seeds, so I would not read much into it. (These numbers are slightly higher than in Table~\ref{tab:results} because here I average the losses of the five seeds, while the table scores the average of their forecasts.)
+
+\subsection{The learned links did not last}
+
+Fig.~\ref{fig:gap} compares the two models in each period. Attention is 4.7\% better than the LSTM on the training period, the two are tied on validation, and attention is 5.4\% worse on the test period. So attention did learn something about how industries are linked, but it was something about the years before 1980.
+
+I see two possible reasons. The first is that the links between industries change. High-tech in 1950 was a very different business from high-tech in 2020, so what the model learned about one may not be true for the other. The basic pattern that wild months follow wild months seems to last much longer, which would explain why the plain LSTM holds up better. The second reason is overfitting: the attention model has 62\% more parameters and only 630 months to learn them from. This experiment cannot separate the two.
+
+\section{Limitations}
+
+\begin{itemize}
+  \item \textbf{Old training data.} The models learn from 1927--1979 and are never updated. Retraining every year would show whether attention can help when its links are recent, and would help separate changing markets from overfitting.
+  \item \textbf{One attention design.} I tested one layer with one head, no industry labels and fixed settings. The result is about this design, not about attention in general.
+  \item \textbf{Monthly inputs.} The neural models do not see daily returns, while GARCH does. Part of its lead in crises may come from the data and not the model.
+  \item \textbf{Order of the experiments.} I chose the ablation after seeing that attention did worse. It helps explain the result, but it was not planned from the start.
+\end{itemize}
+
+\section{Conclusion}
+
+Does seeing other industries help forecast an industry's volatility? For this model and dataset, no. An LSTM that reads only an industry's own past is significantly more accurate than the same LSTM with cross-industry attention, on two losses, two tests and five seeds.
+
+The industries are strongly connected, but that did not turn into better forecasts. Most of what they share seems to be in each industry's own history already, and the links that attention learned before 1980 did not carry over to later decades. The simple models also held up well: the LSTM was not significantly better than HAR or GARCH, and GARCH was the most accurate in crises.
+
+This project can be extended in a few ways. The main one is to give the neural models daily inputs as well, with next month's volatility still as the target. They could also be retrained as new months arrive, and the attention layer could be told which industry is which.
+
+\begin{thebibliography}{00}
+\bibitem{cont} R. Cont, ``Empirical properties of asset returns: stylized facts and statistical issues,'' \emph{Quantitative Finance}, vol. 1, no. 2, pp. 223--236, 2001.
+\bibitem{vaswani} A. Vaswani et al., ``Attention is all you need,'' in \emph{Advances in Neural Information Processing Systems}, vol. 30, 2017.
+\bibitem{lstm} S. Hochreiter and J. Schmidhuber, ``Long short-term memory,'' \emph{Neural Computation}, vol. 9, no. 8, pp. 1735--1780, 1997.
+\bibitem{garch} T. Bollerslev, ``Generalized autoregressive conditional heteroskedasticity,'' \emph{Journal of Econometrics}, vol. 31, no. 3, pp. 307--327, 1986.
+\bibitem{har} F. Corsi, ``A simple approximate long-memory model of realized volatility,'' \emph{Journal of Financial Econometrics}, vol. 7, no. 2, pp. 174--196, 2009.
+\bibitem{bucci} A. Bucci, ``Realized volatility forecasting with neural networks,'' \emph{Journal of Financial Econometrics}, vol. 18, no. 3, pp. 502--531, 2020.
+\bibitem{kimwon} H. Y. Kim and C. H. Won, ``Forecasting the volatility of stock price index: a hybrid model integrating LSTM with multiple GARCH-type models,'' \emph{Expert Systems with Applications}, vol. 103, pp. 25--37, 2018.
+\bibitem{zhang2024} C. Zhang et al., ``Volatility forecasting with machine learning and intraday commonality,'' \emph{Journal of Financial Econometrics}, vol. 22, no. 2, pp. 492--530, 2024.
+\bibitem{zhang2025} C. Zhang et al., ``Forecasting realized volatility with spillover effects: perspectives from graph neural networks,'' \emph{International Journal of Forecasting}, vol. 41, no. 1, pp. 377--397, 2025.
+\bibitem{dy} F. X. Diebold and K. Yilmaz, ``Better to give than to receive: predictive directional measurement of volatility spillovers,'' \emph{International Journal of Forecasting}, vol. 28, no. 1, pp. 57--66, 2012.
+\bibitem{jain} S. Jain and B. C. Wallace, ``Attention is not explanation,'' in \emph{Proc. NAACL-HLT}, pp. 3543--3556, 2019.
+\bibitem{french} K. R. French, ``Data library: 10 industry portfolios (daily),'' Tuck School of Business, Dartmouth College. [Online]. Available: \url{https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html}
+\bibitem{adamw} I. Loshchilov and F. Hutter, ``Decoupled weight decay regularization,'' in \emph{Proc. ICLR}, 2019.
+\bibitem{patton} A. J. Patton, ``Volatility forecast comparison using imperfect volatility proxies,'' \emph{Journal of Econometrics}, vol. 160, no. 1, pp. 246--256, 2011.
+\bibitem{dm} F. X. Diebold and R. S. Mariano, ``Comparing predictive accuracy,'' \emph{Journal of Business \& Economic Statistics}, vol. 13, no. 3, pp. 253--263, 1995.
+\bibitem{nw} W. K. Newey and K. D. West, ``A simple, positive semi-definite, heteroskedasticity and autocorrelation consistent covariance matrix,'' \emph{Econometrica}, vol. 55, no. 3, pp. 703--708, 1987.
+\bibitem{pesaran} H. H. Pesaran and Y. Shin, ``Generalized impulse response analysis in linear multivariate models,'' \emph{Economics Letters}, vol. 58, no. 1, pp. 17--29, 1998.
+\end{thebibliography}
+
+\end{document}

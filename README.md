@@ -95,7 +95,7 @@ This is not because the industries are unrelated. The Diebold–Yilmaz measure, 
 
 ![Ablation](figures/ablation.png)
 
-To test whether the learned weights matter, they are replaced with equal weights for all industries and the model is retrained. This makes the forecasts even worse. So mixing in other industries is what hurts, and learning the weights recovers only about half of the loss. Bars show the average over 5 seeds, and the black lines show one standard deviation.
+To test whether the learned weights matter, they are replaced with equal weights for all industries and the model is retrained. This makes the forecasts even worse. So mixing in other industries is what hurts. Learned weights do slightly better than equal ones, but the gap is small. Bars show the average over 5 seeds, and the black lines show one standard deviation.
 
 ![MSE by period](figures/mse_by_period.png)
 
