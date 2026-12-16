@@ -6,7 +6,7 @@ This project forecasts next-month volatility for 10 US industry portfolios and t
 
 ## Summary
 
-**Does seeing other industries improve volatility forecasts? In this project, no.** A model that looks only at each industry's own past was more accurate than the same model with information from all 10 industries. Industries do move together, but a shock that hits all of them already shows up in each one's own history. Simple statistical models also proved hard to beat, especially in crises.
+**Does seeing other industries improve volatility forecasts? In this project, no.** A model that looks only at each industry's own past was more accurate than the same model with information from all 10 industries. Industries do move together, but the links the model learned from older data did not hold up in later decades. Simple statistical models also proved hard to beat, especially in crises.
 
 ## Motivation
 
@@ -67,7 +67,7 @@ A lower score can be luck, so the Diebold–Mariano test checks whether the gap 
 | LSTM vs. HAR | 0.116 | 0.797 | No clear difference |
 | LSTM vs. GARCH(1,1) | 0.776 | 0.115 | No clear difference |
 
-A permutation test leads to the same conclusions.
+A permutation test leads to the same conclusions. The LSTM also beats the attention model on each of the 5 random seeds used for training, on both measures.
 
 ### Forecasts
 
@@ -87,9 +87,23 @@ The test months are split into four crises (the dot-com crash, the 2008 financia
 
 ![Attention maps](figures/attention_maps.png)
 
-Each row shows how much an industry attends to the others, and equal attention would be 0.10 everywhere. The weights stay close to that, so the model roughly averages all industries instead of focusing on a few. In calm months it looks slightly more at high-tech, and in crises it shifts slightly towards energy and utilities.
+Each row shows how much an industry attends to the others, and equal attention would be 0.10 everywhere. The weights stay close to that, so the model does not focus on a few important industries. In calm months it looks slightly more at high-tech, and in crises it shifts slightly towards energy and utilities.
 
 This is not because the industries are unrelated. The Diebold–Yilmaz measure, a standard way to quantify how volatility shocks spread, attributes about 83% of forecast error variance to shocks from other industries. Strong connections did not translate into better forecasts.
+
+### Why Attention Does Not Help
+
+![Ablation](figures/ablation.png)
+
+To test whether the learned weights matter, they are replaced with equal weights for all industries and the model is retrained. This makes the forecasts even worse. So mixing in other industries is what hurts, and learning the weights recovers only about half of the loss. Bars show the average over 5 seeds, and the black lines show one standard deviation.
+
+![MSE by period](figures/mse_by_period.png)
+
+Attention fits the training period better than the LSTM, ties it on validation, and does worse on the test period. The links it learned before 1980 did not carry over to later decades. This is consistent with relationships between industries changing over time, although overfitting may also play a part.
+
+## Running the Code
+
+All code is in [main.ipynb](main.ipynb). Open it in Google Colab and select **Runtime → Run all**. The notebook installs its packages, downloads the data, trains the models and produces every table and figure. No GPU is needed.
 
 ## References
 
