@@ -103,7 +103,7 @@ Attention fits the training period better than the LSTM, ties it on validation, 
 
 ## Running the Code
 
-All code is in [main.ipynb](main.ipynb). Open it in Google Colab and select **Runtime → Run all**. The notebook installs its packages, downloads the data, trains the models and produces every table and figure. No GPU is needed.
+All code is in [french_monthly.ipynb](french_monthly.ipynb). Open it in Google Colab and select **Runtime → Run all**. The notebook installs its packages, downloads the data, trains the models and produces every table and figure. No GPU is needed.
 
 ## References
 
